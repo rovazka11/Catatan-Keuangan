@@ -312,4 +312,4 @@ fun ChatScreen(
                          )
                      }
                  }
-             }
+             } else {

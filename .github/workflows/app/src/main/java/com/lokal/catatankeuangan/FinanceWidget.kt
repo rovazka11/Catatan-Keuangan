@@ -18,6 +18,7 @@ import androidx.glance.background
 import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 
@@ -30,13 +31,13 @@ class FinanceWidget : GlanceAppWidget() {
         provideContent {
             Column(
                 modifier = GlanceModifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .background(ColorProvider(Color(0xFFFAF9F5)))
                     .cornerRadius(24.dp)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Baris 3 Tombol Sejajar
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -51,16 +52,16 @@ class FinanceWidget : GlanceAppWidget() {
                     ) {
                         Box(
                             modifier = GlanceModifier
-                                .size(44.dp)
+                                .size(40.dp)
                                 .background(ColorProvider(Color(0xFFF6B93B)))
-                                .cornerRadius(22.dp),
+                                .cornerRadius(20.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "+",
                                 style = TextStyle(
                                     color = ColorProvider(Color.White),
-                                    fontSize = 24.sp,
+                                    fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -68,10 +69,12 @@ class FinanceWidget : GlanceAppWidget() {
                         Spacer(modifier = GlanceModifier.height(4.dp))
                         Text(
                             text = "Catat",
+                            maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color(0xFF1F1F1F)),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
                             )
                         )
                     }
@@ -89,23 +92,25 @@ class FinanceWidget : GlanceAppWidget() {
                     ) {
                         Box(
                             modifier = GlanceModifier
-                                .size(44.dp)
+                                .size(40.dp)
                                 .background(ColorProvider(Color(0xFF2495D3)))
-                                .cornerRadius(22.dp),
+                                .cornerRadius(20.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "📊",
-                                style = TextStyle(fontSize = 18.sp)
+                                style = TextStyle(fontSize = 16.sp)
                             )
                         }
                         Spacer(modifier = GlanceModifier.height(4.dp))
                         Text(
                             text = "Rekap",
+                            maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color(0xFF1F1F1F)),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
                             )
                         )
                     }
@@ -123,37 +128,39 @@ class FinanceWidget : GlanceAppWidget() {
                     ) {
                         Box(
                             modifier = GlanceModifier
-                                .size(44.dp)
+                                .size(40.dp)
                                 .background(ColorProvider(Color(0xFFE8EEF2)))
-                                .cornerRadius(22.dp),
+                                .cornerRadius(20.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "📷",
-                                style = TextStyle(fontSize = 18.sp)
+                                style = TextStyle(fontSize = 16.sp)
                             )
                         }
                         Spacer(modifier = GlanceModifier.height(4.dp))
                         Text(
                             text = "Foto Bon",
+                            maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color(0xFF1F1F1F)),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
                             )
                         )
                     }
                 }
 
-                Spacer(modifier = GlanceModifier.height(8.dp))
+                Spacer(modifier = GlanceModifier.height(6.dp))
 
-                // Baris Ringkasan Saldo di Bawah Tombol
                 Text(
                     text = "Saldo: ${FinanceParser.formatRupiah(summary.balance)} • Hari ini: -${FinanceParser.formatRupiah(summary.todayExpense)}",
                     maxLines = 1,
                     style = TextStyle(
                         color = ColorProvider(Color(0xFF666666)),
-                        fontSize = 11.sp
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.Center
                     )
                 )
             }

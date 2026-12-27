@@ -37,7 +37,11 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -74,18 +78,18 @@ fun FinanceApp(db: FinanceDb, initialMode: String = "chat") {
     fun refreshData() {
         transactions = db.getAllTransactions()
         summary = db.getMonthlySummary()
-        scope.launch {
-            FinanceWidget().updateAll(context)
+        val appContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            FinanceWidget().updateAll(appContext)
         }
     }
 
-    // Auto-refresh saat kembali dari popup QuickInputActivity
+    // Auto-refresh penuh saat kembali dari popup QuickInputActivity atau recent apps
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                transactions = db.getAllTransactions()
-                summary = db.getMonthlySummary()
+                refreshData()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -154,6 +158,7 @@ fun ChatScreen(
 ) {
     var inputText by remember { mutableStateOf("") }
     var isRefreshing by remember { mutableStateOf(false) }
+    val refreshScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val context = LocalContext.current
@@ -162,7 +167,20 @@ fun ChatScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            Toast.makeText(context, "Foto bon dipilih! Siap diproses.", Toast.LENGTH_SHORT).show()
+            try {
+                val receiptsDir = File(context.filesDir, "receipts")
+                if (!receiptsDir.exists()) receiptsDir.mkdirs()
+                val fileName = "bon_${System.currentTimeMillis()}.jpg"
+                val destFile = File(receiptsDir, fileName)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                Toast.makeText(context, "Foto bon tersimpan lokal: $fileName", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Gagal menyimpan foto bon", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -251,7 +269,10 @@ fun ChatScreen(
             onRefresh = {
                 isRefreshing = true
                 onRefresh()
-                isRefreshing = false
+                refreshScope.launch {
+                    delay(300)
+                    isRefreshing = false
+                }
             },
             modifier = Modifier
                 .weight(1f)

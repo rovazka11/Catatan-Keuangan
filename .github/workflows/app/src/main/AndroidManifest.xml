@@ -5,8 +5,9 @@
         android:allowBackup="true"
         android:label="Catatan Keuangan"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
-
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:icon="@drawable/ic_launcher_custom"
+        android:roundIcon="@drawable/ic_launcher_custom">
         <activity
             android:name=".MainActivity"
             android:exported="true"

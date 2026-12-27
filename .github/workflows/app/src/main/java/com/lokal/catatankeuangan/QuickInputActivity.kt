@@ -80,29 +80,44 @@ class QuickInputActivity : ComponentActivity() {
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(
                                 onSend = {
-                                    if (text.isNotBlank()) {
-                                        val parsed = FinanceParser.parse(text)
-                                        if (parsed != null) {
-                                            db.insertTransaction(parsed)
-                                            scope.launch {
-                                                FinanceWidget().updateAll(context)
-                                                finish()
-                                            }
-                                        }
-                                    }
-                                }
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
                                 if (text.isNotBlank()) {
                                     val parsed = FinanceParser.parse(text)
                                     if (parsed != null) {
-                                        db.insertTransaction(parsed)
+                                        db.insertTransaction(
+                                            parsed.note,
+                                            parsed.amount,
+                                            parsed.isIncome,
+                                            parsed.category
+                                        )
                                         scope.launch {
                                             FinanceWidget().updateAll(context)
                                             finish()
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (text.isNotBlank()) {
+                                val parsed = FinanceParser.parse(text)
+                                if (parsed != null) {
+                                    db.insertTransaction(
+                                        parsed.note,
+                                        parsed.amount,
+                                        parsed.isIncome,
+                                        parsed.category
+                                    )
+                                    scope.launch {
+                                        FinanceWidget().updateAll(context)
+                                        finish()
+                                    }
+                                }
+                            }
+                        }
+                    )
                                         }
                                     }
                                 }

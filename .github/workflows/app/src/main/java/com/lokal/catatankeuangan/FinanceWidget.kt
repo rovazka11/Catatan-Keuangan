@@ -22,18 +22,8 @@ import androidx.glance.unit.ColorProvider
 
 class FinanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val db = FinanceDb(context)
+      val db = FinanceDb(context)
         val summary = db.getMonthlySummary()
-
-        val openChatIntent = Intent(context, QuickInputActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("mode", "chat")
-        }
-
-        val openCameraIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("mode", "camera")
-        }
 
         provideContent {
             Row(
@@ -43,7 +33,7 @@ class FinanceWidget : GlanceAppWidget() {
                     .background(ColorProvider(Color(0xFFFAF9F5)))
                     .cornerRadius(32.dp)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .clickable(actionStartActivity(openChatIntent)),
+                    .clickable(actionStartActivity<QuickInputActivity>()),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Ikon Kiri (Biru Catatan)

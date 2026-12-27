@@ -298,8 +298,18 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (transactions.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 40.dp),
+                 item {
+                     Box(
+                         modifier = Modifier
+                             .fillMaxWidth()
+                             .padding(top = 40.dp),
+                         contentAlignment = Alignment.Center
+                     ) {
+                         Text(
+                             text = "Belum ada catatan.\nCoba ketik: makan 15rb, parkir 2rb",
+                             color = Color.Gray,
+                             fontSize = 14.sp
+                         )
+                     }
+                 }
+             }

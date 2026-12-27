@@ -34,12 +34,28 @@ class QuickInputActivity : ComponentActivity() {
             var text by remember { mutableStateOf("") }
             val db = remember { FinanceDb(context) }
 
-            // Auto-fokus & munculkan keyboard otomatis saat popup terbuka
+            val saveAndClose: () -> Unit = {
+                if (text.isNotBlank()) {
+                    val parsed = FinanceParser.parse(text)
+                    if (parsed != null) {
+                        db.insertTransaction(
+                            title = parsed.title,
+                            amount = parsed.amount,
+                            isIncome = parsed.isIncome,
+                            category = parsed.category
+                        )
+                        scope.launch {
+                            FinanceWidget().updateAll(context)
+                            finish()
+                        }
+                    }
+                }
+            }
+
             LaunchedEffect(Unit) {
                 focusRequester.requestFocus()
             }
 
-            // Latar belakang transparan gelap (ketuk di luar kotak untuk batal/tutup)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -58,7 +74,7 @@ class QuickInputActivity : ComponentActivity() {
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { /* cegah klik tembus ke belakang */ },
+                        ) { },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
@@ -78,51 +94,10 @@ class QuickInputActivity : ComponentActivity() {
                                 .weight(1f)
                                 .focusRequester(focusRequester),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                if (text.isNotBlank()) {
-                                    val parsed = FinanceParser.parse(text)
-                                    if (parsed != null) {
-                                        db.insertTransaction(
-                                            parsed.note,
-                                            parsed.amount,
-                                            parsed.isIncome,
-                                            parsed.category
-                                        )
-                                        scope.launch {
-                                            FinanceWidget().updateAll(context)
-                                            finish()
-                                        }
-                                    }
-                                }
-                            }
+                            keyboardActions = KeyboardActions(onSend = { saveAndClose() })
                         )
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            if (text.isNotBlank()) {
-                                val parsed = FinanceParser.parse(text)
-                                if (parsed != null) {
-                                    db.insertTransaction(
-                                        parsed.note,
-                                        parsed.amount,
-                                        parsed.isIncome,
-                                        parsed.category
-                                    )
-                                    scope.launch {
-                                        FinanceWidget().updateAll(context)
-                                        finish()
-                                    }
-                                }
-                            }
-                        }
-                    )
-                                        }
-                                    }
-                                }
-                            }
-                        ) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(onClick = { saveAndClose() }) {
                             Text("Simpan")
                         }
                     }

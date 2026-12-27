@@ -1,5 +1,6 @@
 package com.lokal.catatankeuangan
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -84,7 +85,6 @@ fun FinanceApp(db: FinanceDb, initialMode: String = "chat") {
         }
     }
 
-    // Auto-refresh penuh saat kembali dari popup QuickInputActivity atau recent apps
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -157,6 +157,9 @@ fun ChatScreen(
     onDelete: (Long) -> Unit
 ) {
     var inputText by remember { mutableStateOf("") }
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     val refreshScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -167,29 +170,24 @@ fun ChatScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                val receiptsDir = File(context.filesDir, "receipts")
-                if (!receiptsDir.exists()) receiptsDir.mkdirs()
-                val fileName = "bon_${System.currentTimeMillis()}.jpg"
-                val destFile = File(receiptsDir, fileName)
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(destFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                Toast.makeText(context, "Foto bon tersimpan lokal: $fileName", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "Gagal menyimpan foto bon", Toast.LENGTH_SHORT).show()
-            }
+            pendingPhotoUri = uri
+            pendingPhotoBitmap = null
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap != null) {
+            pendingPhotoBitmap = bitmap
+            pendingPhotoUri = null
         }
     }
 
     LaunchedEffect(autoOpenCamera) {
         if (autoOpenCamera) {
             onCameraOpened()
-            imagePickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
+            showPhotoSourceDialog = true
         }
     }
 
@@ -197,6 +195,36 @@ fun ChatScreen(
         if (transactions.isNotEmpty()) {
             listState.animateScrollToItem(transactions.size - 1)
         }
+    }
+
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            title = { Text("Upload Foto Bon") },
+            text = { Text("Pilih sumber foto bon yang ingin dilampirkan:") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPhotoSourceDialog = false
+                        cameraLauncher.launch(null)
+                    }
+                ) {
+                    Text("📷 Kamera")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPhotoSourceDialog = false
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                ) {
+                    Text("🖼️ Galeri / File")
+                }
+            }
+        )
     }
 
     Column(
@@ -268,349 +296,3 @@ fun ChatScreen(
             isRefreshing = isRefreshing,
             onRefresh = {
                 isRefreshing = true
-                onRefresh()
-                refreshScope.launch {
-                    delay(300)
-                    isRefreshing = false
-                }
-            },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (transactions.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 40.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Belum ada catatan.\nCoba ketik: makan 15rb, parkir 2rb",
-                                color = Color.Gray,
-                                fontSize = 14.sp
-                            )
-                        }
-                    }
-                } else {
-                    items(transactions, key = { it.id }) { tx ->
-                        // Bubble Kanan (Input Kamu)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Surface(
-                                color = UserBubble,
-                                shape = RoundedCornerShape(14.dp, 14.dp, 2.dp, 14.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = "${if (tx.isIncome) "+" else ""}${tx.title} ${FinanceParser.formatRupiah(tx.amount)}",
-                                        fontSize = 14.sp,
-                                        color = Color.Black
-                                    )
-                                    Text(
-                                        text = timeFmt.format(Date(tx.timestamp)),
-                                        fontSize = 10.sp,
-                                        color = Color.Gray,
-                                        modifier = Modifier.align(Alignment.End)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        // Bubble Kiri (Balasan Bot + Tombol Hapus)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Start
-                        ) {
-                            Surface(
-                                color = Color.White,
-                                shape = RoundedCornerShape(14.dp, 14.dp, 14.dp, 2.dp),
-                                shadowElevation = 1.dp
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = "✅ ${if (tx.isIncome) "Pemasukan" else "Tercatat"}: ${FinanceParser.formatRupiah(tx.amount)} (${tx.category})",
-                                        fontSize = 13.sp,
-                                        color = Color.Black
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clickable { onDelete(tx.id) }
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = "Hapus",
-                                            tint = RedDeficit,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Hapus", fontSize = 12.sp, color = RedDeficit)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick Chips
-        val chips = listOf("/bulanini", "/hapus")
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(chips) { chip ->
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.clickable { onSend(chip) }
-                ) {
-                    Text(
-                        text = chip,
-                        fontSize = 12.sp,
-                        color = AppBlue,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
-
-        // Input Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .background(Color.White)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text("makan 15rb, parkir 2rb...", fontSize = 13.sp) },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(YellowCam)
-                    .clickable {
-                        imagePickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.CameraAlt,
-                    contentDescription = "Foto Bon",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            IconButton(
-                onClick = {
-                    if (inputText.isNotBlank()) {
-                        onSend(inputText)
-                        inputText = ""
-                    }
-                }
-            ) {
-                Icon(Icons.Default.Send, contentDescription = "Kirim", tint = AppBlue)
-            }
-        }
-    }
-}
-
-@Composable
-fun SummaryScreen(
-    summary: MonthlySummary,
-    onBack: () -> Unit
-) {
-    val maxBar = maxOf(summary.totalIncome, summary.totalExpense, 1L).toFloat()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AppBg)
-    ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(AppBlue)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = Color.White)
-            }
-            Text(
-                text = "Rekap Bulan Ini",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Card Status Surplus / Defisit
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Status Keuangan", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Surface(
-                            color = if (summary.isSurplus) Color(0xFFE8F5E9) else Color(0xFFFFEBEE),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = if (summary.isSurplus) "Surplus (Aman)" else "Defisit (Boros)",
-                                color = if (summary.isSurplus) GreenSurplus else RedDeficit,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "${if (summary.isSurplus) "+" else ""}${FinanceParser.formatRupiah(summary.balance)}",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (summary.isSurplus) GreenSurplus else RedDeficit
-                    )
-                    Text(
-                        text = if (summary.isSurplus)
-                            "Pemasukan lebih besar dari pengeluaran bulan ini."
-                        else
-                            "Pengeluaran lebih besar dari pemasukan bulan ini.",
-                        fontSize = 12.sp,
-                        color = Color.Gray
-                    )
-                }
-            }
-
-            // Card Grafik Batang Pemasukan vs Pengeluaran
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Pemasukan vs Pengeluaran", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(FinanceParser.formatRupiah(summary.totalIncome), fontSize = 11.sp, color = GreenSurplus)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .height(((summary.totalIncome / maxBar) * 100).dp.coerceAtLeast(8.dp))
-                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                    .background(GreenSurplus)
-                            )
-                            Text("Masuk", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(FinanceParser.formatRupiah(summary.totalExpense), fontSize = 11.sp, color = RedDeficit)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .height(((summary.totalExpense / maxBar) * 100).dp.coerceAtLeast(8.dp))
-                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                    .background(RedDeficit)
-                            )
-                            Text("Keluar", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-
-            // Card Kategori Pengeluaran
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Kategori Pengeluaran", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (summary.categoryBreakdown.isEmpty()) {
-                        Text("Belum ada pengeluaran bulan ini.", fontSize = 13.sp, color = Color.Gray)
-                    } else {
-                        summary.categoryBreakdown.entries.sortedByDescending { it.value }.forEach { (cat, amt) ->
-                            val pct = if (summary.totalExpense > 0) (amt.toFloat() / summary.totalExpense) else 0f
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(cat, fontSize = 13.sp)
-                                Text("${(pct * 100).toInt()}% • ${FinanceParser.formatRupiah(amt)}", fontSize = 13.sp, color = Color.Gray)
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { pct },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = AppBlue,
-                                trackColor = Color(0xFFEEEEEE)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

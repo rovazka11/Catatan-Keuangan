@@ -25,7 +25,7 @@ class FinanceWidget : GlanceAppWidget() {
         val db = FinanceDb(context)
         val summary = db.getMonthlySummary()
 
-        val openChatIntent = Intent(context, MainActivity::class.java).apply {
+        val openChatIntent = Intent(context, QuickInputActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("mode", "chat")
         }

@@ -1,16 +1,15 @@
 package com.lokal.catatankeuangan
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -22,7 +21,7 @@ import androidx.glance.unit.ColorProvider
 
 class FinanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-      val db = FinanceDb(context)
+        val db = FinanceDb(context)
         val summary = db.getMonthlySummary()
 
         provideContent {
@@ -75,13 +74,13 @@ class FinanceWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.width(8.dp))
 
-                // Tombol Kamera (Kuning) untuk Foto Bon
+                // Tombol Kamera (Kuning)
                 Box(
                     modifier = GlanceModifier
                         .size(36.dp)
                         .background(ColorProvider(Color(0xFFF6B93B)))
                         .cornerRadius(18.dp)
-                        .clickable(actionStartActivity(openCameraIntent)),
+                        .clickable(actionStartActivity<MainActivity>()),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

@@ -36,14 +36,16 @@ class QuickInputActivity : ComponentActivity() {
 
             val saveAndClose: () -> Unit = {
                 if (text.isNotBlank()) {
-                    val parsed = FinanceParser.parse(text)
-                    if (parsed != null) {
-                        db.insertTransaction(
-                            title = parsed.title,
-                            amount = parsed.amount,
-                            isIncome = parsed.isIncome,
-                            category = parsed.category
-                        )
+                    val items = FinanceParser.parseMultiple(text)
+                    if (items.isNotEmpty()) {
+                        items.forEach { parsed ->
+                            db.insertTransaction(
+                                title = parsed.title,
+                                amount = parsed.amount,
+                                isIncome = parsed.isIncome,
+                                category = parsed.category
+                            )
+                        }
                         scope.launch {
                             FinanceWidget().updateAll(context)
                             finish()
@@ -88,7 +90,7 @@ class QuickInputActivity : ComponentActivity() {
                         OutlinedTextField(
                             value = text,
                             onValueChange = { text = it },
-                            placeholder = { Text("Contoh: makan 15rb / +500rb gaji") },
+                            placeholder = { Text("makan 15rb, parkir 2rb") },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)

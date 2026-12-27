@@ -1,8 +1,13 @@
 package com.lokal.catatankeuangan
 
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,15 +23,20 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -42,28 +52,45 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = FinanceDb(this)
+        val initialMode = intent?.getStringExtra("mode") ?: "chat"
 
         setContent {
             MaterialTheme {
-                FinanceApp(db = db)
+                FinanceApp(db = db, initialMode = initialMode)
             }
         }
     }
 }
 
 @Composable
-fun FinanceApp(db: FinanceDb) {
-    var showSummary by remember { mutableStateOf(false) }
+fun FinanceApp(db: FinanceDb, initialMode: String = "chat") {
+    var showSummary by remember { mutableStateOf(initialMode == "summary") }
+    var autoOpenCamera by remember { mutableStateOf(initialMode == "camera") }
     var transactions by remember { mutableStateOf(db.getAllTransactions()) }
     var summary by remember { mutableStateOf(db.getMonthlySummary()) }
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     fun refreshData() {
         transactions = db.getAllTransactions()
         summary = db.getMonthlySummary()
         scope.launch {
             FinanceWidget().updateAll(context)
+        }
+    }
+
+    // Auto-refresh saat kembali dari popup QuickInputActivity
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                transactions = db.getAllTransactions()
+                summary = db.getMonthlySummary()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -76,7 +103,10 @@ fun FinanceApp(db: FinanceDb) {
         ChatScreen(
             transactions = transactions,
             summary = summary,
+            autoOpenCamera = autoOpenCamera,
+            onCameraOpened = { autoOpenCamera = false },
             onOpenSummary = { showSummary = true },
+            onRefresh = { refreshData() },
             onSend = { text ->
                 when (text.trim().lowercase()) {
                     "/bulanini" -> showSummary = true
@@ -87,14 +117,16 @@ fun FinanceApp(db: FinanceDb) {
                         }
                     }
                     else -> {
-                        val parsed = FinanceParser.parse(text)
-                        if (parsed != null) {
-                            db.insertTransaction(
-                                title = parsed.title,
-                                amount = parsed.amount,
-                                isIncome = parsed.isIncome,
-                                category = parsed.category
-                            )
+                        val items = FinanceParser.parseMultiple(text)
+                        if (items.isNotEmpty()) {
+                            items.forEach { parsed ->
+                                db.insertTransaction(
+                                    title = parsed.title,
+                                    amount = parsed.amount,
+                                    isIncome = parsed.isIncome,
+                                    category = parsed.category
+                                )
+                            }
                             refreshData()
                         }
                     }
@@ -108,17 +140,40 @@ fun FinanceApp(db: FinanceDb) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     transactions: List<TransactionItem>,
     summary: MonthlySummary,
+    autoOpenCamera: Boolean,
+    onCameraOpened: () -> Unit,
     onOpenSummary: () -> Unit,
+    onRefresh: () -> Unit,
     onSend: (String) -> Unit,
     onDelete: (Long) -> Unit
 ) {
     var inputText by remember { mutableStateOf("") }
+    var isRefreshing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val context = LocalContext.current
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            Toast.makeText(context, "Foto bon dipilih! Siap diproses.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(autoOpenCamera) {
+        if (autoOpenCamera) {
+            onCameraOpened()
+            imagePickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
 
     LaunchedEffect(transactions.size) {
         if (transactions.isNotEmpty()) {
@@ -131,7 +186,7 @@ fun ChatScreen(
             .fillMaxSize()
             .background(AppBg)
     ) {
-        // Header + Ringkasan Saldo (Klik untuk buka Rekap & Grafik)
+        // Header + Ringkasan Saldo
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -190,88 +245,99 @@ fun ChatScreen(
             }
         }
 
-        // Daftar Chat Transaksi
-        LazyColumn(
-            state = listState,
+        // Daftar Chat Transaksi dengan Pull-to-Refresh
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                isRefreshing = true
+                onRefresh()
+                isRefreshing = false
+            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (transactions.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Belum ada catatan.\nCoba ketik: makan siang 15rb atau +500rb gaji",
-                            color = Color.Gray,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-            } else {
-                items(transactions, key = { it.id }) { tx ->
-                    // Bubble Kanan (Input Kamu)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Surface(
-                            color = UserBubble,
-                            shape = RoundedCornerShape(14.dp, 14.dp, 2.dp, 14.dp)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (transactions.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 40.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "${if (tx.isIncome) "+" else ""}${tx.title} ${FinanceParser.formatRupiah(tx.amount)}",
-                                    fontSize = 14.sp,
-                                    color = Color.Black
-                                )
-                                Text(
-                                    text = timeFmt.format(Date(tx.timestamp)),
-                                    fontSize = 10.sp,
-                                    color = Color.Gray,
-                                    modifier = Modifier.align(Alignment.End)
-                                )
-                            }
+                            Text(
+                                text = "Belum ada catatan.\nCoba ketik: makan 15rb, parkir 2rb",
+                                color = Color.Gray,
+                                fontSize = 14.sp
+                            )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Bubble Kiri (Balasan Bot + Tombol Hapus)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Start
-                    ) {
-                        Surface(
-                            color = Color.White,
-                            shape = RoundedCornerShape(14.dp, 14.dp, 14.dp, 2.dp),
-                            shadowElevation = 1.dp
+                } else {
+                    items(transactions, key = { it.id }) { tx ->
+                        // Bubble Kanan (Input Kamu)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "✅ ${if (tx.isIncome) "Pemasukan" else "Tercatat"}: ${FinanceParser.formatRupiah(tx.amount)} (${tx.category})",
-                                    fontSize = 13.sp,
-                                    color = Color.Black
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable { onDelete(tx.id) }
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Hapus",
-                                        tint = RedDeficit,
-                                        modifier = Modifier.size(14.dp)
+                            Surface(
+                                color = UserBubble,
+                                shape = RoundedCornerShape(14.dp, 14.dp, 2.dp, 14.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "${if (tx.isIncome) "+" else ""}${tx.title} ${FinanceParser.formatRupiah(tx.amount)}",
+                                        fontSize = 14.sp,
+                                        color = Color.Black
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Hapus", fontSize = 12.sp, color = RedDeficit)
+                                    Text(
+                                        text = timeFmt.format(Date(tx.timestamp)),
+                                        fontSize = 10.sp,
+                                        color = Color.Gray,
+                                        modifier = Modifier.align(Alignment.End)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // Bubble Kiri (Balasan Bot + Tombol Hapus)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(14.dp, 14.dp, 14.dp, 2.dp),
+                                shadowElevation = 1.dp
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "✅ ${if (tx.isIncome) "Pemasukan" else "Tercatat"}: ${FinanceParser.formatRupiah(tx.amount)} (${tx.category})",
+                                        fontSize = 13.sp,
+                                        color = Color.Black
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clickable { onDelete(tx.id) }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Hapus",
+                                            tint = RedDeficit,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Hapus", fontSize = 12.sp, color = RedDeficit)
+                                    }
                                 }
                             }
                         }
@@ -305,7 +371,7 @@ fun ChatScreen(
             }
         }
 
-        // Input Bar (Selaras dengan Widget)
+        // Input Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -318,7 +384,7 @@ fun ChatScreen(
             TextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Ketik: makan 15rb, +500rb gaji...", fontSize = 13.sp) },
+                placeholder = { Text("makan 15rb, parkir 2rb...", fontSize = 13.sp) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -332,7 +398,12 @@ fun ChatScreen(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(YellowCam),
+                    .background(YellowCam)
+                    .clickable {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

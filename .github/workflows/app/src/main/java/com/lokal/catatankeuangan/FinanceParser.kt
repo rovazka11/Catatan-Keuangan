@@ -13,8 +13,16 @@ data class ParsedTransaction(
 object FinanceParser {
     private val incomeKeywords = listOf("gaji", "bonus", "masuk", "freelance", "terima", "transfer masuk", "thr", "untung")
     private val foodKeywords = listOf("makan", "minum", "kopi", "jajan", "bakso", "nasi", "mie", "es", "warung", "cafe", "roti", "snack")
-    private val transportKeywords = listOf("bensin", "pertalite", "pertamax", "parkir", "ojol", "grab", "gojek", "servis", "tol", "kereta", "bus")
+    private val transportKeywords = listOf("bensin", "pertalite", "pertamax", "parkir", "ojol", "grab", "gojek", "servis", "service", "motor", "tol", "kereta", "bus")
     private val billsKeywords = listOf("listrik", "token", "pulsa", "kuota", "wifi", "kos", "sewa", "air", "pdam", "bpjs", "cicilan")
+
+    fun parseMultiple(input: String): List<ParsedTransaction> {
+        val text = input.trim()
+        if (text.isEmpty() || text.startsWith("/")) return emptyList()
+
+        return text.split(Regex("[,;\n]+"))
+            .mapNotNull { part -> parse(part.trim()) }
+    }
 
     fun parse(input: String): ParsedTransaction? {
         val text = input.trim()

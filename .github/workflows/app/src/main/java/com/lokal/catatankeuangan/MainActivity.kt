@@ -253,6 +253,46 @@ fun ChatScreen(
         }
     }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val ok = exportCsvToUri(context, uri, transactions)
+            Toast.makeText(
+                context,
+                if (ok) "CSV berhasil disimpan" else "Gagal export CSV",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val backupDbLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val ok = backupDatabaseToUri(context, uri)
+            Toast.makeText(
+                context,
+                if (ok) "Backup DB berhasil" else "Gagal backup DB",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val restoreDbLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val ok = restoreDatabaseFromUri(context, uri)
+            if (ok) {
+                onRefresh()
+                Toast.makeText(context, "Restore berhasil! Data dimuat ulang.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Gagal restore DB", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     LaunchedEffect(autoOpenCamera) {
         if (autoOpenCamera) {
             onCameraOpened()
@@ -425,7 +465,7 @@ fun ChatScreen(
         }
 
         // Quick Chips
-        val chips = listOf("/bulanini", "/anggaran", "/hapus")
+        val chips = listOf("/bulanini", "/anggaran", "/export", "/backup", "/restore", "/hapus")
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -438,12 +478,23 @@ fun ChatScreen(
                     color = Color.White,
                     shadowElevation = 1.dp,
                     modifier = Modifier.clickable {
-                        if (chip == "/anggaran") onOpenBudget()
-                        else onSend(chip, null)
+                        when (chip) {
+                            "/anggaran" -> onOpenBudget()
+                            "/export" -> exportCsvLauncher.launch("keuangan_${System.currentTimeMillis()}.csv")
+                            "/backup" -> backupDbLauncher.launch("backup_finance_${System.currentTimeMillis()}.db")
+                            "/restore" -> restoreDbLauncher.launch(arrayOf("*/*"))
+                            else -> onSend(chip, null)
+                        }
                     }
                 ) {
                     Text(
-                        text = if (chip == "/anggaran") "💰 Anggaran & Tabungan" else chip,
+                        text = when (chip) {
+                            "/anggaran" -> "💰 Anggaran & Tabungan"
+                            "/export" -> "📊 Export CSV"
+                            "/backup" -> "💾 Backup DB"
+                            "/restore" -> "♻️ Restore DB"
+                            else -> chip
+                        },
                         fontSize = 12.sp,
                         color = AppBlue,
                         fontWeight = FontWeight.Medium,
@@ -1100,5 +1151,49 @@ private fun savePhoto(context: Context, uri: Uri?): String? {
         file.absolutePath
     } catch (e: Exception) {
         null
+    }
+}
+
+private fun exportCsvToUri(context: Context, uri: Uri, transactions: List<TransactionItem>): Boolean {
+    return try {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { out ->
+            out.write("Tanggal,Judul,Kategori,Tipe,Nominal\n")
+            transactions.forEach { tx ->
+                val date = dateFmt.format(Date(tx.timestamp))
+                val type = if (tx.isIncome) "Pemasukan" else "Pengeluaran"
+                val safeTitle = tx.title.replace("\"", "\"\"")
+                out.write("\"$date\",\"$safeTitle\",\"${tx.category}\",$type,${tx.amount}\n")
+            }
+        }
+        true
+    } catch (e: Exception) {
+        false
+    }
+}
+
+private fun backupDatabaseToUri(context: Context, uri: Uri): Boolean {
+    return try {
+        val dbFile = context.getDatabasePath("finance.db")
+        if (!dbFile.exists()) return false
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            dbFile.inputStream().use { input -> input.copyTo(out) }
+        }
+        true
+    } catch (e: Exception) {
+        false
+    }
+}
+
+private fun restoreDatabaseFromUri(context: Context, uri: Uri): Boolean {
+    return try {
+        val dbFile = context.getDatabasePath("finance.db")
+        dbFile.parentFile?.mkdirs()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(dbFile).use { out -> input.copyTo(out) }
+        }
+        true
+    } catch (e: Exception) {
+        false
     }
 }

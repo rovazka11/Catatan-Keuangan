@@ -24,28 +24,27 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Decode Keystore
         working-directory: ./.github/workflows
-        run: gradle assembleDebug --stacktrace
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: CatatanKeuangan-APK
-          path: .github/workflows/app/build/outputs/apk/debug/catatan_keuangan.apk
-          - name: Decode Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: echo "$KEYSTORE_BASE64" | base64 --decode > app/my-release.jks
 
       - name: Build Signed APK
+        working-directory: ./.github/workflows
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease \
+          gradle assembleRelease --stacktrace \
             -Pandroid.injected.signing.store.file=$(pwd)/app/my-release.jks \
             -Pandroid.injected.signing.store.password=$KEYSTORE_PASSWORD \
             -Pandroid.injected.signing.key.alias=$KEY_ALIAS \
             -Pandroid.injected.signing.key.password=$KEY_PASSWORD
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CatatanKeuangan-APK
+          path: .github/workflows/app/build/outputs/apk/release/*.apk

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -101,7 +102,11 @@ fun FinanceApp(db: FinanceDb, initialMode: String = "chat") {
         savingsGoals = db.getAllSavingsGoals()
         val appContext = context.applicationContext
         scope.launch(Dispatchers.IO) {
-            FinanceWidget().updateAll(appContext)
+            try {
+                FinanceWidget().updateAll(appContext)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
     }
 
@@ -219,8 +224,11 @@ fun ChatScreen(
 ) {
     var inputText by remember { mutableStateOf("") }
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCameraPath by remember { mutableStateOf<String?>(null) }
+    var tempCameraFile by remember { mutableStateOf<File?>(null) }
+    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
+
     val listState = rememberLazyListState()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val context = LocalContext.current
@@ -230,16 +238,18 @@ fun ChatScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             pendingPhotoUri = uri
-            pendingPhotoBitmap = null
+            pendingCameraPath = null
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            pendingPhotoBitmap = bitmap
-            pendingPhotoUri = null
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        if (success && tempCameraFile != null && tempCameraUri != null) {
+            pendingPhotoUri = tempCameraUri
+            pendingCameraPath = tempCameraFile!!.absolutePath
+        } else {
+            tempCameraFile?.delete()
         }
     }
 
@@ -265,7 +275,16 @@ fun ChatScreen(
                 TextButton(
                     onClick = {
                         showPhotoSourceDialog = false
-                        cameraLauncher.launch(null)
+                        val dir = File(context.filesDir, "bon").apply { mkdirs() }
+                        val file = File(dir, "bon_" + System.currentTimeMillis() + ".jpg")
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                        tempCameraFile = file
+                        tempCameraUri = uri
+                        cameraLauncher.launch(uri)
                     }
                 ) {
                     Text("📷 Kamera")
@@ -434,10 +453,10 @@ fun ChatScreen(
             }
         }
 
-        // Pratinjau foto bon yang akan dilampirkan
-        if (pendingPhotoUri != null || pendingPhotoBitmap != null) {
-            val preview = remember(pendingPhotoUri, pendingPhotoBitmap) {
-                pendingPhotoBitmap ?: pendingPhotoUri?.let { decodeUri(context, it, 4) }
+        // Pratinjau foto bon yang akan dilampirkan (Tajam)
+        if (pendingPhotoUri != null) {
+            val preview = remember(pendingPhotoUri) {
+                pendingPhotoUri?.let { decodeUri(context, it, 2) }
             }
             Row(
                 modifier = Modifier
@@ -465,7 +484,8 @@ fun ChatScreen(
                 )
                 IconButton(onClick = {
                     pendingPhotoUri = null
-                    pendingPhotoBitmap = null
+                    pendingCameraPath?.let { File(it).delete() }
+                    pendingCameraPath = null
                 }) {
                     Icon(Icons.Filled.Delete, contentDescription = "Buang foto", tint = Color.Gray)
                 }
@@ -504,7 +524,7 @@ fun ChatScreen(
             IconButton(
                 onClick = {
                     val text = inputText.trim()
-                    val hasPhoto = pendingPhotoUri != null || pendingPhotoBitmap != null
+                    val hasPhoto = pendingPhotoUri != null
                     if (text.isEmpty()) {
                         if (hasPhoto) {
                             Toast.makeText(
@@ -514,12 +534,15 @@ fun ChatScreen(
                             ).show()
                         }
                     } else {
-                        val path = if (text.startsWith("/")) null
-                        else savePhoto(context, pendingPhotoUri, pendingPhotoBitmap)
+                        val path = if (text.startsWith("/")) {
+                            null
+                        } else {
+                            pendingCameraPath ?: savePhoto(context, pendingPhotoUri)
+                        }
                         onSend(text, path)
                         inputText = ""
                         pendingPhotoUri = null
-                        pendingPhotoBitmap = null
+                        pendingCameraPath = null
                     }
                 },
                 modifier = Modifier
@@ -539,7 +562,7 @@ private fun TransactionBubble(tx: TransactionItem, timeText: String, onDelete: (
     val sign = if (tx.isIncome) "+" else "-"
     val photo = remember(tx.imagePath) {
         tx.imagePath?.let { path ->
-            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 1 })
         }
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -565,7 +588,7 @@ private fun TransactionBubble(tx: TransactionItem, timeText: String, onDelete: (
                     contentDescription = "Foto bon",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 160.dp)
+                        .heightIn(max = 180.dp)
                         .clip(RoundedCornerShape(8.dp)),
                     contentScale = ContentScale.Crop
                 )
@@ -1059,7 +1082,7 @@ private fun SummaryRow(label: String, value: String, color: Color, bold: Boolean
     }
 }
 
-private fun decodeUri(context: Context, uri: Uri, sample: Int): Bitmap? {
+private fun decodeUri(context: Context, uri: Uri, sample: Int = 1): Bitmap? {
     return try {
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -1068,12 +1091,12 @@ private fun decodeUri(context: Context, uri: Uri, sample: Int): Bitmap? {
     }
 }
 
-private fun savePhoto(context: Context, uri: Uri?, bitmap: Bitmap?): String? {
+private fun savePhoto(context: Context, uri: Uri?): String? {
     return try {
-        val bmp = bitmap ?: (uri?.let { decodeUri(context, it, 2) } ?: return null)
+        val bmp = uri?.let { decodeUri(context, it, 1) } ?: return null
         val dir = File(context.filesDir, "bon").apply { mkdirs() }
         val file = File(dir, "bon_" + System.currentTimeMillis() + ".jpg")
-        FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 80, out) }
+        FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
         file.absolutePath
     } catch (e: Exception) {
         null

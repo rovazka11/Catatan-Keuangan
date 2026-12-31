@@ -793,7 +793,7 @@ fun SummaryScreen(
             if (sorted.isNotEmpty()) {
                 item {
                     CategoryPieChart(
-                        entries = sorted,
+                       data = summary.categoryBreakdown,
                         totalExpense = summary.totalExpense
                     )
                 }
@@ -842,9 +842,10 @@ fun SummaryScreen(
 
 @Composable
 private fun CategoryPieChart(
-    entries: List>,
+    data: Map<String, Long>,
     totalExpense: Long
 ) {
+    val entries = data.entries.sortedByDescending { it.value }
     val total = if (totalExpense > 0L) totalExpense.toFloat() else entries.sumOf { it.value }.toFloat().coerceAtLeast(1f)
 
     Column(
@@ -873,7 +874,6 @@ private fun CategoryPieChart(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Legenda warna di bawah bagan
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)

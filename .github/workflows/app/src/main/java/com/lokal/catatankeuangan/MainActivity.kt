@@ -22,11 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.updateAll
@@ -73,16 +77,28 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun FinanceApp(db: FinanceDb, initialMode: String = "chat") {
-    var showSummary by remember { mutableStateOf(initialMode == "summary") }
+    var activeScreen by remember {
+        mutableStateOf(
+            when (initialMode) {
+                "summary" -> "summary"
+                "budget" -> "budget"
+                else -> "chat"
+            }
+        )
+    }
     var autoOpenCamera by remember { mutableStateOf(initialMode == "camera") }
     var transactions by remember { mutableStateOf(db.getAllTransactions()) }
     var summary by remember { mutableStateOf(db.getMonthlySummary()) }
+    var monthlyBudget by remember { mutableStateOf(db.getMonthlyBudget()) }
+    var savingsGoals by remember { mutableStateOf(db.getAllSavingsGoals()) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     fun refreshData() {
         transactions = db.getAllTransactions()
         summary = db.getMonthlySummary()
+        monthlyBudget = db.getMonthlyBudget()
+        savingsGoals = db.getAllSavingsGoals()
         val appContext = context.applicationContext
         scope.launch(Dispatchers.IO) {
             FinanceWidget().updateAll(appContext)
@@ -102,55 +118,90 @@ fun FinanceApp(db: FinanceDb, initialMode: String = "chat") {
         }
     }
 
-    if (showSummary) {
-        SummaryScreen(
-            summary = summary,
-            onBack = { showSummary = false }
-        )
-    } else {
-        ChatScreen(
-            transactions = transactions,
-            summary = summary,
-            autoOpenCamera = autoOpenCamera,
-            onCameraOpened = { autoOpenCamera = false },
-            onOpenSummary = { showSummary = true },
-            onSend = { text, imagePath ->
-                when (text.trim().lowercase()) {
-                    "/bulanini" -> showSummary = true
-                    "/hapus" -> {
-                        transactions.lastOrNull()?.let {
-                            db.deleteTransaction(it.id)
-                            refreshData()
-                        }
-                    }
-                    else -> {
-                        val items = FinanceParser.parseMultiple(text)
-                        if (items.isNotEmpty()) {
-                            items.forEachIndexed { index, parsed ->
-                                db.insertTransaction(
-                                    title = parsed.title,
-                                    amount = parsed.amount,
-                                    isIncome = parsed.isIncome,
-                                    category = parsed.category,
-                                    imagePath = if (index == 0) imagePath else null
-                                )
+    when (activeScreen) {
+        "summary" -> {
+            SummaryScreen(
+                summary = summary,
+                monthlyBudget = monthlyBudget,
+                onOpenBudget = { activeScreen = "budget" },
+                onBack = { activeScreen = "chat" }
+            )
+        }
+        "budget" -> {
+            BudgetAndSavingsScreen(
+                summary = summary,
+                monthlyBudget = monthlyBudget,
+                savingsGoals = savingsGoals,
+                onSetBudget = { amount ->
+                    db.setMonthlyBudget(amount)
+                    refreshData()
+                },
+                onAddSavingsGoal = { name, target ->
+                    db.addSavingsGoal(name, target)
+                    refreshData()
+                },
+                onAddToSavings = { id, amount ->
+                    db.addToSavings(id, amount)
+                    refreshData()
+                },
+                onDeleteSavings = { id ->
+                    db.deleteSavingsGoal(id)
+                    refreshData()
+                },
+                onBack = { activeScreen = "chat" }
+            )
+        }
+        else -> {
+            ChatScreen(
+                transactions = transactions,
+                summary = summary,
+                autoOpenCamera = autoOpenCamera,
+                onCameraOpened = { autoOpenCamera = false },
+                onOpenSummary = { activeScreen = "summary" },
+                onOpenBudget = { activeScreen = "budget" },
+                onRefresh = {
+                    refreshData()
+                    Toast.makeText(context, "Data diperbarui", Toast.LENGTH_SHORT).show()
+                },
+                onSend = { text, imagePath ->
+                    when (text.trim().lowercase()) {
+                        "/bulanini" -> activeScreen = "summary"
+                        "/anggaran", "/tabungan" -> activeScreen = "budget"
+                        "/hapus" -> {
+                            transactions.lastOrNull()?.let {
+                                db.deleteTransaction(it.id)
+                                refreshData()
                             }
-                            refreshData()
-                        } else {
-                            Toast.makeText(
-                                context,
-                                "Format tidak dikenali. Contoh: makan 15rb, parkir 2rb",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        }
+                        else -> {
+                            val items = FinanceParser.parseMultiple(text)
+                            if (items.isNotEmpty()) {
+                                items.forEachIndexed { index, parsed ->
+                                    db.insertTransaction(
+                                        title = parsed.title,
+                                        amount = parsed.amount,
+                                        isIncome = parsed.isIncome,
+                                        category = parsed.category,
+                                        imagePath = if (index == 0) imagePath else null
+                                    )
+                                }
+                                refreshData()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "Format tidak dikenali. Contoh: makan 15rb, parkir 2rb",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
+                },
+                onDelete = { id ->
+                    db.deleteTransaction(id)
+                    refreshData()
                 }
-            },
-            onDelete = { id ->
-                db.deleteTransaction(id)
-                refreshData()
-            }
-        )
+            )
+        }
     }
 }
 
@@ -161,6 +212,8 @@ fun ChatScreen(
     autoOpenCamera: Boolean,
     onCameraOpened: () -> Unit,
     onOpenSummary: () -> Unit,
+    onOpenBudget: () -> Unit,
+    onRefresh: () -> Unit,
     onSend: (String, String?) -> Unit,
     onDelete: (Long) -> Unit
 ) {
@@ -238,24 +291,39 @@ fun ChatScreen(
             .fillMaxSize()
             .background(AppBg)
     ) {
-        // Header + Ringkasan Saldo
+        // Header + Ringkasan Saldo + Tombol Refresh
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(AppBlue)
                 .padding(16.dp)
         ) {
-            Text(
-                text = "Catatan Keuangan",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Ketuk saldo di bawah untuk lihat Rekap & Grafik",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 12.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Catatan Keuangan",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Ketuk saldo di bawah untuk lihat Rekap & Grafik",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp
+                    )
+                }
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Refresh",
+                        tint = Color.White
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
@@ -311,21 +379,21 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (transactions.isEmpty()) {
-                 item {
-                     Box(
-                         modifier = Modifier
-                             .fillMaxWidth()
-                             .padding(top = 40.dp),
-                         contentAlignment = Alignment.Center
-                     ) {
-                         Text(
-                             text = "Belum ada catatan.\nCoba ketik: makan 15rb, parkir 2rb",
-                             color = Color.Gray,
-                             fontSize = 14.sp
-                         )
-                     }
-                 }
-            } else {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 40.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Belum ada catatan.\nCoba ketik: makan 15rb, parkir 2rb",
+                                color = Color.Gray,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                } else {
                     items(transactions, key = { it.id }) { tx ->
                         TransactionBubble(
                             tx = tx,
@@ -333,6 +401,35 @@ fun ChatScreen(
                             onDelete = { onDelete(tx.id) }
                         )
                     }
+                }
+            }
+        }
+
+        // Quick Chips
+        val chips = listOf("/bulanini", "/anggaran", "/hapus")
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(chips) { chip ->
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White,
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.clickable {
+                        if (chip == "/anggaran") onOpenBudget()
+                        else onSend(chip, null)
+                    }
+                ) {
+                    Text(
+                        text = if (chip == "/anggaran") "💰 Anggaran & Tabungan" else chip,
+                        fontSize = 12.sp,
+                        color = AppBlue,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
         }
@@ -493,7 +590,12 @@ private fun TransactionBubble(tx: TransactionItem, timeText: String, onDelete: (
 }
 
 @Composable
-fun SummaryScreen(summary: MonthlySummary, onBack: () -> Unit) {
+fun SummaryScreen(
+    summary: MonthlySummary,
+    monthlyBudget: Long,
+    onOpenBudget: () -> Unit,
+    onBack: () -> Unit
+) {
     BackHandler(onBack = onBack)
     val monthName = remember { SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(Date()) }
     val sorted = remember(summary) { summary.categoryBreakdown.entries.sortedByDescending { it.value } }
@@ -529,13 +631,75 @@ fun SummaryScreen(summary: MonthlySummary, onBack: () -> Unit) {
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SummaryRow("Saldo", FinanceParser.formatRupiah(summary.balance),
-                        if (summary.isSurplus) GreenSurplus else RedDeficit, bold = true)
+                    SummaryRow(
+                        "Saldo",
+                        FinanceParser.formatRupiah(summary.balance),
+                        if (summary.isSurplus) GreenSurplus else RedDeficit,
+                        bold = true
+                    )
                     SummaryRow("Pemasukan", FinanceParser.formatRupiah(summary.totalIncome), Color.Black)
                     SummaryRow("Pengeluaran", FinanceParser.formatRupiah(summary.totalExpense), Color.Black)
                     SummaryRow("Pengeluaran hari ini", FinanceParser.formatRupiah(summary.todayExpense), Color.Black)
                 }
             }
+
+            // Ringkasan Anggaran Bulanan
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .clickable { onOpenBudget() }
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Anggaran Bulanan", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Atur >", color = AppBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (monthlyBudget <= 0L) {
+                        Text(
+                            "Belum diatur. Ketuk untuk menentukan batas pengeluaran.",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        val pct = (summary.totalExpense.toFloat() / monthlyBudget.toFloat()).coerceIn(0f, 1f)
+                        val isOver = summary.totalExpense > monthlyBudget
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Terpakai: ${FinanceParser.formatRupiah(summary.totalExpense)}",
+                                fontSize = 12.sp,
+                                color = if (isOver) RedDeficit else Color.DarkGray
+                            )
+                            Text(
+                                "Batas: ${FinanceParser.formatRupiah(monthlyBudget)}",
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp)),
+                            color = if (isOver) RedDeficit else GreenSurplus,
+                            trackColor = Color(0xFFE0E0E0)
+                        )
+                    }
+                }
+            }
+
             item {
                 Text("Pengeluaran per Kategori", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
@@ -573,6 +737,307 @@ fun SummaryScreen(summary: MonthlySummary, onBack: () -> Unit) {
                                     .fillMaxHeight()
                                     .background(AppBlue)
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BudgetAndSavingsScreen(
+    summary: MonthlySummary,
+    monthlyBudget: Long,
+    savingsGoals: List<SavingsGoal>,
+    onSetBudget: (Long) -> Unit,
+    onAddSavingsGoal: (String, Long) -> Unit,
+    onAddToSavings: (Long, Long) -> Unit,
+    onDeleteSavings: (Long) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    var showBudgetDialog by remember { mutableStateOf(false) }
+    var showAddGoalDialog by remember { mutableStateOf(false) }
+    var selectedGoalForDeposit by remember { mutableStateOf<SavingsGoal?>(null) }
+
+    if (showBudgetDialog) {
+        var budgetInput by remember { mutableStateOf(if (monthlyBudget > 0L) monthlyBudget.toString() else "") }
+        AlertDialog(
+            onDismissRequest = { showBudgetDialog = false },
+            title = { Text("Atur Anggaran Bulanan") },
+            text = {
+                OutlinedTextField(
+                    value = budgetInput,
+                    onValueChange = { budgetInput = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Batas pengeluaran (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetBudget(budgetInput.toLongOrNull() ?: 0L)
+                        showBudgetDialog = false
+                    }
+                ) {
+                    Text("Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBudgetDialog = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    if (showAddGoalDialog) {
+        var nameInput by remember { mutableStateOf("") }
+        var targetInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddGoalDialog = false },
+            title = { Text("Target Tabungan Baru") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Nama target (misal: Dana Darurat)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = targetInput,
+                        onValueChange = { targetInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Target nominal (Rp)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = targetInput.toLongOrNull() ?: 0L
+                        if (nameInput.isNotBlank() && target > 0L) {
+                            onAddSavingsGoal(nameInput.trim(), target)
+                            showAddGoalDialog = false
+                        }
+                    }
+                ) {
+                    Text("Tambah")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddGoalDialog = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    selectedGoalForDeposit?.let { goal ->
+        var amountInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { selectedGoalForDeposit = null },
+            title = { Text("Setor ke ${goal.name}") },
+            text = {
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Nominal setor (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val amount = amountInput.toLongOrNull() ?: 0L
+                        if (amount > 0L) {
+                            onAddToSavings(goal.id, amount)
+                        }
+                        selectedGoalForDeposit = null
+                    }
+                ) {
+                    Text("Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedGoalForDeposit = null }) { Text("Batal") }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(AppBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AppBlue)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+            }
+            Text(
+                text = "Anggaran & Tabungan",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Anggaran Bulanan", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        TextButton(onClick = { showBudgetDialog = true }) {
+                            Text(if (monthlyBudget > 0L) "Ubah" else "Atur", color = AppBlue)
+                        }
+                    }
+
+                    if (monthlyBudget <= 0L) {
+                        Text(
+                            text = "Belum ada batas pengeluaran bulanan. Tekan 'Atur' untuk mulai.",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        val pct = (summary.totalExpense.toFloat() / monthlyBudget.toFloat()).coerceIn(0f, 1f)
+                        val isOver = summary.totalExpense > monthlyBudget
+                        val sisa = monthlyBudget - summary.totalExpense
+
+                        Text(
+                            text = "Terpakai ${FinanceParser.formatRupiah(summary.totalExpense)} dari ${FinanceParser.formatRupiah(monthlyBudget)}",
+                            fontSize = 13.sp,
+                            color = Color.DarkGray
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp)),
+                            color = if (isOver) RedDeficit else GreenSurplus,
+                            trackColor = Color(0xFFE0E0E0)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (isOver)
+                                "Melebihi anggaran ${FinanceParser.formatRupiah(-sisa)}"
+                            else
+                                "Sisa anggaran: ${FinanceParser.formatRupiah(sisa)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isOver) RedDeficit else GreenSurplus
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Target Tabungan", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    TextButton(onClick = { showAddGoalDialog = true }) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Target Baru", color = AppBlue)
+                    }
+                }
+            }
+
+            if (savingsGoals.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Belum ada target tabungan.\nTekan '+ Target Baru' untuk membuat.",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                items(savingsGoals, key = { it.id }) { goal ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(goal.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            IconButton(
+                                onClick = { onDeleteSavings(goal.id) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Hapus",
+                                    tint = Color.Gray,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${FinanceParser.formatRupiah(goal.savedAmount)} / ${FinanceParser.formatRupiah(goal.targetAmount)} (${(goal.progress * 100).toInt()}%)",
+                            fontSize = 13.sp,
+                            color = Color.DarkGray
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { goal.progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp)),
+                            color = AppBlue,
+                            trackColor = Color(0xFFE0E0E0)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            OutlinedButton(onClick = { selectedGoalForDeposit = goal }) {
+                                Text("+ Setor Tabungan", fontSize = 12.sp)
+                            }
                         }
                     }
                 }

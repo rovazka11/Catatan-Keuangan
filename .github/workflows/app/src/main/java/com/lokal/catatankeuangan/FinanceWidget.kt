@@ -29,9 +29,9 @@ class FinanceWidget : GlanceAppWidget() {
 
     companion object {
         private val SIZE_1X1 = DpSize(56.dp, 56.dp)
-        private val SIZE_1X2 = DpSize(120.dp, 56.dp)
-        private val SIZE_1X3 = DpSize(190.dp, 56.dp)
-        private val SIZE_1X4 = DpSize(260.dp, 56.dp)
+        private val SIZE_1X2 = DpSize(110.dp, 56.dp)
+        private val SIZE_1X3 = DpSize(165.dp, 56.dp)
+        private val SIZE_1X4 = DpSize(210.dp, 56.dp)
     }
 
     override val sizeMode = SizeMode.Responsive(
@@ -39,16 +39,15 @@ class FinanceWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val db = FinanceDb(context)
+        val db = FinanceDb(context.applicationContext)
         val summary = db.getMonthlySummary()
         val modeKey = ActionParameters.Key<String>("mode")
 
         provideContent {
             val size = LocalSize.current
-            val is1x1 = size.width < 110.dp
-            val is1x2 = size.width in 110.dp..179.dp
-            val is1x3 = size.width in 180.dp..249.dp
-            val is1x4 = size.width >= 250.dp
+            val showCamera = size.width >= 110.dp
+            val showSummary = size.width >= 165.dp
+            val showBalance = size.width >= 210.dp
 
             Row(
                 modifier = GlanceModifier
@@ -59,7 +58,7 @@ class FinanceWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. Ikon Utama: 💸 Catat (Selalu tampil di 1x1, 1x2, 1x3, 1x4)
+                // 1. Ikon Utama: Catat (Selalu tampil di semua ukuran)
                 Column(
                     modifier = GlanceModifier
                         .defaultWeight()
@@ -67,7 +66,7 @@ class FinanceWidget : GlanceAppWidget() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "💸", style = TextStyle(fontSize = 22.sp))
+                    Text(text = "💸", style = TextStyle(fontSize = 20.sp))
                     Spacer(modifier = GlanceModifier.height(1.dp))
                     Text(
                         text = "Catat",
@@ -81,8 +80,8 @@ class FinanceWidget : GlanceAppWidget() {
                     )
                 }
 
-                // 2. Foto Bon (Tampil di 1x2, 1x3, 1x4)
-                if (is1x2 || is1x3 || is1x4) {
+                // 2. Foto Bon (Tampil di 1x2 ke atas)
+                if (showCamera) {
                     Column(
                         modifier = GlanceModifier
                             .defaultWeight()
@@ -94,10 +93,10 @@ class FinanceWidget : GlanceAppWidget() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "📷", style = TextStyle(fontSize = 20.sp))
+                        Text(text = "📷", style = TextStyle(fontSize = 18.sp))
                         Spacer(modifier = GlanceModifier.height(1.dp))
                         Text(
-                            text = "Foto Bon",
+                            text = "Bon",
                             maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color(0xFF1F1F1F)),
@@ -109,8 +108,8 @@ class FinanceWidget : GlanceAppWidget() {
                     }
                 }
 
-                // 3. Rekap (Tampil di 1x3 & 1x4)
-                if (is1x3 || is1x4) {
+                // 3. Rekap (Tampil di 1x3 ke atas)
+                if (showSummary) {
                     Column(
                         modifier = GlanceModifier
                             .defaultWeight()
@@ -122,7 +121,7 @@ class FinanceWidget : GlanceAppWidget() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "📊", style = TextStyle(fontSize = 20.sp))
+                        Text(text = "📊", style = TextStyle(fontSize = 18.sp))
                         Spacer(modifier = GlanceModifier.height(1.dp))
                         Text(
                             text = "Rekap",
@@ -137,11 +136,12 @@ class FinanceWidget : GlanceAppWidget() {
                     }
                 }
 
-                // 4. Saldo (Hanya tampil di 1x4 ke atas)
-                if (is1x4) {
+                // 4. Saldo (Tampil di 1x4 ke atas, lebar seimbang agar tidak terpotong)
+                if (showBalance) {
                     Column(
                         modifier = GlanceModifier
-                            .padding(start = 6.dp, end = 4.dp)
+                            .defaultWeight()
+                            .padding(end = 4.dp)
                             .clickable(
                                 actionStartActivity<MainActivity>(
                                     actionParametersOf(modeKey to "summary")
@@ -155,7 +155,8 @@ class FinanceWidget : GlanceAppWidget() {
                             maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color(0xFF666666)),
-                                fontSize = 9.sp
+                                fontSize = 9.sp,
+                                textAlign = TextAlign.End
                             )
                         )
                         Text(
@@ -165,8 +166,9 @@ class FinanceWidget : GlanceAppWidget() {
                                 color = ColorProvider(
                                     if (summary.isSurplus) Color(0xFF2E7D32) else Color(0xFFD32F2F)
                                 ),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End
                             )
                         )
                     }

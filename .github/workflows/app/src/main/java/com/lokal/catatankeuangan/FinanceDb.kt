@@ -28,12 +28,22 @@ data class MonthlySummary(
     val isSurplus: Boolean get() = balance >= 0
 }
 
-class FinanceDb(context: Context) : SQLiteOpenHelper(context, "finance.db", null, 1) {
+data class SavingsGoal(
+    val id: Long,
+    val name: String,
+    val targetAmount: Long,
+    val savedAmount: Long
+) {
+    val progress: Float
+        get() = if (targetAmount > 0L) (savedAmount.toFloat() / targetAmount.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
+class FinanceDb(context: Context) : SQLiteOpenHelper(context, "finance.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
-            CREATE TABLE transactions (
+            CREATE TABLE IF NOT EXISTS transactions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
                 amount INTEGER NOT NULL,
@@ -44,10 +54,37 @@ class FinanceDb(context: Context) : SQLiteOpenHelper(context, "finance.db", null
             )
             """.trimIndent()
         )
+        createBudgetAndSavingsTables(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            createBudgetAndSavingsTables(db)
+        }
+    }
 
+    private fun createBudgetAndSavingsTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS budgets (
+                category TEXT PRIMARY KEY,
+                limit_amount INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS savings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                target_amount INTEGER NOT NULL,
+                saved_amount INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    // --- TRANSAKSI ---
     fun insertTransaction(
         title: String,
         amount: Long,
@@ -120,5 +157,77 @@ class FinanceDb(context: Context) : SQLiteOpenHelper(context, "finance.db", null
             }
         }
         return MonthlySummary(income, expense, todayExp, catMap)
+    }
+
+    // --- ANGGARAN (BUDGET) ---
+    fun setMonthlyBudget(limitAmount: Long) {
+        setCategoryBudget("__TOTAL__", limitAmount)
+    }
+
+    fun getMonthlyBudget(): Long {
+        return getAllBudgets()["__TOTAL__"] ?: 0L
+    }
+
+    fun setCategoryBudget(category: String, limitAmount: Long) {
+        val cv = ContentValues().apply {
+            put("category", category)
+            put("limit_amount", limitAmount)
+        }
+        writableDatabase.insertWithOnConflict(
+            "budgets",
+            null,
+            cv,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    fun getAllBudgets(): Map<String, Long> {
+        val map = mutableMapOf<String, Long>()
+        val cursor = readableDatabase.rawQuery("SELECT category, limit_amount FROM budgets", null)
+        cursor.use {
+            while (it.moveToNext()) {
+                map[it.getString(0)] = it.getLong(1)
+            }
+        }
+        return map
+    }
+
+    // --- TABUNGAN (SAVINGS) ---
+    fun addSavingsGoal(name: String, targetAmount: Long, initialAmount: Long = 0L): Long {
+        val cv = ContentValues().apply {
+            put("name", name)
+            put("target_amount", targetAmount)
+            put("saved_amount", initialAmount)
+        }
+        return writableDatabase.insert("savings", null, cv)
+    }
+
+    fun addToSavings(id: Long, amountToAdd: Long) {
+        writableDatabase.execSQL(
+            "UPDATE savings SET saved_amount = MAX(0, saved_amount + ?) WHERE id = ?",
+            arrayOf(amountToAdd, id)
+        )
+    }
+
+    fun deleteSavingsGoal(id: Long) {
+        writableDatabase.delete("savings", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun getAllSavingsGoals(): List<SavingsGoal> {
+        val list = mutableListOf<SavingsGoal>()
+        val cursor = readableDatabase.rawQuery("SELECT * FROM savings ORDER BY id DESC", null)
+        cursor.use {
+            while (it.moveToNext()) {
+                list.add(
+                    SavingsGoal(
+                        id = it.getLong(it.getColumnIndexOrThrow("id")),
+                        name = it.getString(it.getColumnIndexOrThrow("name")),
+                        targetAmount = it.getLong(it.getColumnIndexOrThrow("target_amount")),
+                        savedAmount = it.getLong(it.getColumnIndexOrThrow("saved_amount"))
+                    )
+                )
+            }
+        }
+        return list
     }
 }

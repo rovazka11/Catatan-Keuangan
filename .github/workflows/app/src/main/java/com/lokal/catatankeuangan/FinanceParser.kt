@@ -11,55 +11,115 @@ data class ParsedTransaction(
 )
 
 object FinanceParser {
-    private val incomeKeywords = listOf("gaji", "bonus", "masuk", "freelance", "terima", "transfer masuk", "thr", "untung")
-    private val foodKeywords = listOf("makan", "minum", "kopi", "jajan", "bakso", "nasi", "mie", "es", "warung", "cafe", "roti", "snack")
-    private val transportKeywords = listOf("bensin", "pertalite", "pertamax", "parkir", "ojol", "grab", "gojek", "servis", "service", "motor", "tol", "kereta", "bus")
-    private val billsKeywords = listOf("listrik", "token", "pulsa", "kuota", "wifi", "kos", "sewa", "air", "pdam", "bpjs", "cicilan")
+
+    // Deteksi nominal format Indonesia:
+    // - Opsional prefix "Rp" / "rp"
+    // - Format ribuan bertitik: 15.000 atau 1.500.000
+    // - Atau angka biasa/desimal (titik/koma): 1,5 / 2.5 / 15000
+    // - Opsional satuan: rb, ribu, k, jt, juta
+    private val AMOUNT_REGEX = Regex(
+        """(?i)(?:rp\.?\s*)?(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(rb|ribu|k|jt|juta)?\b"""
+    )
+
+    // Pemisah antar transaksi: koma yang TIDAK berada di antara dua angka (menjaga 1,5rb dan 2,5 juta),
+    // titik koma, baris baru, atau kata "dan"
+    private val MULTI_SPLIT_REGEX = Regex("""(?<!\d),|,(?!\d)|[;\n]+|\s+\bdan\b\s+""", RegexOption.IGNORE_CASE)
+
+    private val INCOME_KEYWORDS = listOf(
+        "gaji", "bonus", "transferan", "pemasukan", "pendapatan",
+        "dapat", "terima", "dibayar", "refund", "cashback", "omset",
+        "jual", "profit", "untung", "thr", "beasiswa", "uang saku"
+    )
+
+    // Kata utuh saja (word boundary) supaya "masuk akal" tidak dianggap pemasukan
+    private val INCOME_WORD_REGEX = Regex(
+        """\b(${INCOME_KEYWORDS.joinToString("|")})\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val CATEGORY_RULES: List<Pair<String, List<String>>> = listOf(
+        "Makan & Minum" to listOf(
+            "makan", "minum", "kopi", "teh", "susu", "es", "nasi", "bakso",
+            "mie", "ayam", "sate", "soto", "roti", "kue", "snack", "jajanan",
+            "jajan", "sarapan", "siang", "malam", "gorengan", "warteg", "kantin",
+            "cafe", "resto", "gofood", "grabfood", "shopeefood"
+        ),
+        "Transportasi" to listOf(
+            "bensin", "pertalite", "pertamax", "solar", "parkir", "tol",
+            "ojol", "gojek", "grab", "maxim", "angko", "angkot", "bus",
+            "kereta", "krl", "mrt", "lrt", "pesawat", "tiket", "servis", "oli", "ban"
+        ),
+        "Belanja" to listOf(
+            "belanja", "beli", "indomaret", "alfamart", "supermarket", "pasar",
+            "shopee", "tokopedia", "lazada", "tiktok", "baju", "celana", "sepatu",
+            "tas", "keset", "sabun", "shampoo", "odol", "tisu", "galon", "gas"
+        ),
+        "Tagihan & Utang" to listOf(
+            "listrik", "pln", "air", "pdam", "wifi", "internet", "pulsa", "kuota",
+            "paket data", "kos", "kontrakan", "sewa", "bpjs", "cicilan", "utang",
+            "hutang", "bayar utang", "pinjaman", "kartu kredit", "pajak"
+        ),
+        "Hiburan" to listOf(
+            "nonton", "bioskop", "netflix", "spotify", "game", "topup", "top up",
+            "karaoke", "liburan", "wisata", "hotel", "nongkrong"
+        ),
+        "Kesehatan" to listOf(
+            "obat", "apotek", "dokter", "klinik", "rs", "rumah sakit",
+            "vitamin", "checkup", "terapi", "periksa"
+        ),
+        "Pendidikan" to listOf(
+            "buku", "kursus", "les", "spp", "kuliah", "sekolah", "ujian",
+            "fotokopi", "print", "alat tulis"
+        )
+    )
 
     fun parseMultiple(input: String): List<ParsedTransaction> {
-        val text = input.trim()
-        if (text.isEmpty() || text.startsWith("/")) return emptyList()
-
-        return text.split(Regex("[,;\n]+"))
-            .mapNotNull { part -> parse(part.trim()) }
+        if (input.isBlank()) return emptyList()
+        return input
+            .split(MULTI_SPLIT_REGEX)
+            .mapNotNull { part -> parseSingle(part.trim()) }
     }
 
-    fun parse(input: String): ParsedTransaction? {
-        val text = input.trim()
-        if (text.isEmpty() || text.startsWith("/")) return null
+    fun parseSingle(raw: String): ParsedTransaction? {
+        if (raw.isBlank()) return null
 
-        val regex = Regex("""(\+?)(\d+(?:[.,]\d+)?)\s*(k|rb|ribu|jt|juta)?""", RegexOption.IGNORE_CASE)
-        val match = regex.find(text) ?: return null
+        val matches = AMOUNT_REGEX.findAll(raw).toList()
+        if (matches.isEmpty()) return null
 
-        val plusSign = match.groupValues[1]
-        val rawNumber = match.groupValues[2].replace(",", ".").toDoubleOrNull() ?: return null
-        val unit = match.groupValues[3].lowercase()
+        // Ambil angka yang paling layak jadi nominal:
+        // 1. Prioritaskan match yang punya satuan (rb/jt/k) atau prefix "Rp" atau titik ribuan
+        // 2. Jika tidak ada, ambil match dengan nilai terbesar / paling akhir (menghindari "beli 2 bakso 30rb" -> 2)
+        val chosenMatch = matches.maxByOrNull { m ->
+            val rawNum = m.groupValues[1]
+            val unit = m.groupValues[2]
+            val hasRp = m.value.trimStart().startsWith("rp", ignoreCase = true)
+            val hasUnit = unit.isNotBlank()
+            val hasThousandDot = rawNum.contains(Regex("""\.\d{3}"""))
+            val score = (if (hasUnit) 100 else 0) +
+                    (if (hasRp) 80 else 0) +
+                    (if (hasThousandDot) 60 else 0) +
+                    (if (rawNum.length >= 4) 40 else 0)
+            score * 1000 + m.range.first // jika skor sama, pilih yang paling belakang
+        } ?: return null
 
-        val multiplier = when (unit) {
-            "k", "rb", "ribu" -> 1_000L
-            "jt", "juta" -> 1_000_000L
-            else -> 1L
+        val amount = parseNumberWithUnit(chosenMatch.groupValues[1], chosenMatch.groupValues[2])
+        if (amount <= 0L) return null
+
+        // Bersihkan nominal (beserta prefix Rp) dari judul
+        var cleanTitle = raw.removeRange(chosenMatch.range)
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '-', ':', ',')
+
+        if (cleanTitle.isBlank()) {
+            cleanTitle = "Transaksi"
+        } else {
+            cleanTitle = cleanTitle.replaceFirstChar {
+                if (it.isLowerCase()) it.titlecase(Locale("id", "ID")) else it.toString()
+            }
         }
 
-        val amount = (rawNumber * multiplier).toLong()
-        if (amount <= 0) return null
-
-        val lower = text.lowercase()
-        val isIncome = plusSign == "+" || incomeKeywords.any { lower.contains(it) }
-
-        val cleanTitle = text.replace(match.value, "")
-            .replace("+", "")
-            .trim()
-            .ifEmpty { if (isIncome) "Pemasukan" else "Pengeluaran" }
-            .replaceFirstChar { it.uppercase() }
-
-        val category = when {
-            isIncome -> "Pemasukan"
-            foodKeywords.any { lower.contains(it) } -> "Makan & Minum"
-            transportKeywords.any { lower.contains(it) } -> "Transport"
-            billsKeywords.any { lower.contains(it) } -> "Tagihan"
-            else -> "Lainnya"
-        }
+        val isIncome = detectIncome(raw)
+        val category = if (isIncome) "Pemasukan" else detectCategory(cleanTitle)
 
         return ParsedTransaction(
             title = cleanTitle,
@@ -69,8 +129,46 @@ object FinanceParser {
         )
     }
 
+    private fun parseNumberWithUnit(numStr: String, unitStr: String): Long {
+        val unit = unitStr.lowercase(Locale.ROOT)
+        val multiplier = when (unit) {
+            "rb", "ribu", "k" -> 1_000.0
+            "jt", "juta" -> 1_000_000.0
+            else -> 1.0
+        }
+
+        // Jika ada titik ribuan tanpa satuan (contoh: 15.000 atau 1.250.000) -> hapus semua titik
+        val normalized = if (unit.isEmpty() && numStr.matches(Regex("""^\d{1,3}(\.\d{3})+$"""))) {
+            numStr.replace(".", "")
+        } else {
+            // Jika desimal pakai koma (1,5rb atau 2,5 juta) -> ubah koma jadi titik
+            numStr.replace(",", ".")
+        }
+
+        val value = normalized.toDoubleOrNull() ?: return 0L
+        return Math.round(value * multiplier)
+    }
+
+    private fun detectIncome(text: String): Boolean {
+        return INCOME_WORD_REGEX.containsMatchIn(text)
+    }
+
+    private fun detectCategory(title: String): String {
+        val lower = title.lowercase(Locale("id", "ID"))
+        for ((category, keywords) in CATEGORY_RULES) {
+            for (kw in keywords) {
+                val wordRegex = Regex("""\b${Regex.escape(kw)}\b""", RegexOption.IGNORE_CASE)
+                if (wordRegex.containsMatchIn(lower)) {
+                    return category
+                }
+            }
+        }
+        return "Lainnya"
+    }
+
     fun formatRupiah(amount: Long): String {
-        val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
-        return "Rp${nf.format(amount)}"
+        val fmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
+        val prefix = if (amount < 0) "-Rp" else "Rp"
+        return "$prefix${fmt.format(kotlin.math.abs(amount))}"
     }
 }

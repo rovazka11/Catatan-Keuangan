@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -61,6 +63,17 @@ private val UserBubble = Color(0xFFD8ECFC)
 private val GreenSurplus = Color(0xFF2E7D32)
 private val RedDeficit = Color(0xFFD32F2F)
 private val YellowCam = Color(0xFFF6B93B)
+
+private val PieColors = listOf(
+    Color(0xFF2495D3), // Biru
+    Color(0xFFF6B93B), // Kuning
+    Color(0xFFE55039), // Merah
+    Color(0xFF2E7D32), // Hijau
+    Color(0xFF8E44AD), // Ungu
+    Color(0xFF16A085), // Tosca
+    Color(0xFFEB2F06), // Oranye Tua
+    Color(0xFF607D8B)  // Abu-abu
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -777,6 +790,14 @@ fun SummaryScreen(
             item {
                 Text("Pengeluaran per Kategori", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
+            if (sorted.isNotEmpty()) {
+                item {
+                    CategoryPieChart(
+                        entries = sorted,
+                        totalExpense = summary.totalExpense
+                    )
+                }
+            }
             if (sorted.isEmpty()) {
                 item {
                     Text("Belum ada pengeluaran bulan ini.", color = Color.Gray, fontSize = 14.sp)
@@ -813,6 +834,74 @@ fun SummaryScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryPieChart(
+    entries: List>,
+    totalExpense: Long
+) {
+    val total = if (totalExpense > 0L) totalExpense.toFloat() else entries.sumOf { it.value }.toFloat().coerceAtLeast(1f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White)
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(modifier = Modifier.size(180.dp)) {
+            var startAngle = -90f
+            entries.forEachIndexed { index, entry ->
+                val sweepAngle = (entry.value.toFloat() / total) * 360f
+                val color = PieColors[index % PieColors.size]
+                drawArc(
+                    color = color,
+                    startAngle = startAngle,
+                    sweepAngle = sweepAngle,
+                    useCenter = true,
+                    size = Size(size.width, size.height)
+                )
+                startAngle += sweepAngle
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Legenda warna di bawah bagan
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            entries.forEachIndexed { index, entry ->
+                val color = PieColors[index % PieColors.size]
+                val percent = (entry.value * 100 / total.toLong()).coerceAtLeast(0L)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(entry.key, fontSize = 13.sp, color = Color.DarkGray)
+                    }
+                    Text(
+                        text = "$percent%",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black
+                    )
                 }
             }
         }

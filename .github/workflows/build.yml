@@ -28,7 +28,9 @@ jobs:
         working-directory: ./.github/workflows
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 --decode > app/my-release.jks
+        run: |
+          echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > app/my-release.jks
+          ls -lh app/my-release.jks
 
       - name: Build Signed APK
         working-directory: ./.github/workflows
